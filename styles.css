@@ -1559,3 +1559,118 @@ a {
 }
 
 
+
+/* A successful request replaces the form with its confirmation. */
+.callback-form[hidden] { display: none !important; }
+
+/* ==========================================================================
+   EU / Cyprus Cookie Consent Banner (Aligned with Meta Pixel + CAPI)
+   ========================================================================== */
+.consent-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 10050;
+  max-width: 720px;
+  margin: 0 auto;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  padding: 16px 20px;
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.consent-banner[hidden] {
+  display: none !important;
+}
+
+.consent-banner-text {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: rgba(248, 250, 252, 0.9);
+  margin: 0;
+}
+
+.consent-banner-text a {
+  color: var(--mint-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.consent-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.consent-btn {
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 9999px;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: none;
+  transition: transform 0.18s ease, background-color 0.2s ease, opacity 0.2s ease;
+  white-space: nowrap;
+}
+
+.consent-btn-accept {
+  background: var(--mint-accent);
+  color: #002110;
+}
+
+.consent-btn-accept:hover {
+  background: var(--mint-hover);
+  transform: translateY(-1px);
+}
+
+.consent-btn-decline {
+  background: transparent;
+  color: #e2e8f0;
+  border: 1.5px solid rgba(226, 232, 240, 0.35);
+}
+
+.consent-btn-decline:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(226, 232, 240, 0.65);
+}
+
+@media (max-width: 768px) {
+  .consent-banner {
+    flex-direction: column;
+    align-items: stretch;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 14px 16px;
+    gap: 12px;
+  }
+  .consent-banner-actions {
+    width: 100%;
+  }
+  .consent-btn {
+    flex: 1;
+    min-height: 46px;
+  }
+}
+
+
+/* While the cookie banner is open, hide the mobile sticky CTA so the two never overlap.
+   (Class is toggled in callback-form.js; banner buttons and consent logic are unchanged.) */
+.consent-banner-open .mobile-sticky-cta {
+  transform: translateY(115%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

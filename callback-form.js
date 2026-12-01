@@ -4,11 +4,53 @@
   const META_PIXEL_ID = '1025014860112458';
   const CLINIC_PHONE_HREF = '+35799373304';
   const CLINIC_PHONE_DISPLAY = '+357 99 373304';
-  const VALID_CYPRUS_FIRST_DIGITS = new Set(['2', '7', '8', '9']);
+  const requestIds = new Map();
 
   const pageLoadedAt = Date.now();
   let turnstileSiteKey = '';
   let turnstileScriptPromise = null;
+
+  // PUBLIC Cloudflare Turnstile site key (safe in frontend code; never put the secret key here).
+  // TODO: paste the public site key. While this is empty/placeholder, /api/config is used as a fallback.
+  const TURNSTILE_SITE_KEY = '<PASTE_PUBLIC_SITE_KEY_HERE>';
+  const TURNSTILE_UNAVAILABLE_MESSAGE = 'The security check could not load, so we can’t send your request online right now. Please tap the button below to call us instead.';
+
+  // Neutral honeypot field name (must match the HTML inputs and api/lead.js).
+  const HONEYPOT_FIELD_NAME = 'hp_note_x7';
+
+  const CONSENT_STORAGE_KEY = 'mc_marketing_consent';
+  const ATTRIBUTION_STORAGE_KEY = 'mc_attribution_v1';
+
+  // ---------- Consent Helpers (EU / Cyprus GDPR + Meta Pixel/CAPI Alignment) ----------
+
+  function getConsentChoice() {
+    try {
+      return window.localStorage ? window.localStorage.getItem(CONSENT_STORAGE_KEY) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function hasMarketingConsent() {
+    return getConsentChoice() === 'granted';
+  }
+
+  function applyMarketingConsent(granted) {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(CONSENT_STORAGE_KEY, granted ? 'granted' : 'denied');
+      }
+    } catch {
+      // Storage may be blocked in private browsing
+    }
+    try {
+      if (typeof window.fbq === 'function') {
+        window.fbq('consent', granted ? 'grant' : 'revoke');
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   // ---------- Helpers ----------
 
@@ -18,23 +60,92 @@
   }
 
   function getAttributionData() {
-    const params = new URLSearchParams(window.location.search);
-    const utm = {
-      utm_source: params.get('utm_source') || '',
-      utm_medium: params.get('utm_medium') || '',
-      utm_campaign: params.get('utm_campaign') || '',
-      utm_content: params.get('utm_content') || '',
-      utm_term: params.get('utm_term') || ''
-    };
-
-    const fbp = getCookie('_fbp');
-    let fbc = getCookie('_fbc');
-    const fbclid = params.get('fbclid');
-    if (!fbc && fbclid) {
-      fbc = 'fb.1.' + Math.floor(Date.now() / 1000) + '.' + fbclid;
+    const params = new URLSearchParams((window.location && window.location.search) || '');
+    let stored = {};
+    try {
+      stored = JSON.parse((window.sessionStorage && window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY)) || '{}') || {};
+    } catch {
+      stored = {};
     }
 
-    return { utm, fbp, fbc };
+    const pick = (keys) => {
+      for (let i = 0; i < keys.length; i++) {
+        const val = params.get(keys[i]);
+        if (val) return val.trim();
+      }
+      for (let i = 0; i < keys.length; i++) {
+        if (stored[keys[i]]) return String(stored[keys[i]]).trim();
+      }
+      return '';
+    };
+
+    const utm = {
+      utm_source: pick(['utm_source']),
+      utm_medium: pick(['utm_medium']),
+      utm_campaign: pick(['utm_campaign']),
+      utm_content: pick(['utm_content']),
+      utm_term: pick(['utm_term']),
+      utm_id: pick(['utm_id'])
+    };
+
+    const adIds = {
+      campaign_id: pick(['campaign_id', 'utm_id', 'hsa_cam']),
+      adset_id: pick(['adset_id', 'ad_set_id', 'hsa_grp']),
+      ad_id: pick(['ad_id', 'hsa_ad'])
+    };
+
+    const fbclid = pick(['fbclid']);
+    const fbp = getCookie('_fbp') || String(stored._fbp || '');
+    let fbc = getCookie('_fbc') || String(stored._fbc || '');
+    if (!fbc && fbclid) {
+      fbc = 'fb.1.' + Date.now() + '.' + fbclid;
+    }
+
+    const toPersist = {
+      utm_source: utm.utm_source,
+      utm_medium: utm.utm_medium,
+      utm_campaign: utm.utm_campaign,
+      utm_content: utm.utm_content,
+      utm_term: utm.utm_term,
+      utm_id: utm.utm_id,
+      campaign_id: adIds.campaign_id,
+      adset_id: adIds.adset_id,
+      ad_id: adIds.ad_id,
+      fbclid: fbclid,
+      _fbp: fbp,
+      _fbc: fbc
+    };
+    try {
+      if (window.sessionStorage) {
+        window.sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(toPersist));
+      }
+    } catch {
+      // Session storage may be disabled
+    }
+
+    return { utm, adIds, fbclid, fbp, fbc };
+  }
+
+  function syncHiddenAttributionFields(form, attribution) {
+    if (!form || !attribution) return;
+    const values = {
+      fbclid: attribution.fbclid,
+      fbc: attribution.fbc,
+      fbp: attribution.fbp,
+      utm_source: attribution.utm.utm_source,
+      utm_medium: attribution.utm.utm_medium,
+      utm_campaign: attribution.utm.utm_campaign,
+      utm_content: attribution.utm.utm_content,
+      utm_term: attribution.utm.utm_term,
+      utm_id: attribution.utm.utm_id,
+      campaign_id: attribution.adIds.campaign_id,
+      adset_id: attribution.adIds.adset_id,
+      ad_id: attribution.adIds.ad_id
+    };
+    Object.keys(values).forEach((name) => {
+      const input = form.querySelector('input[type="hidden"][name="' + name + '"]');
+      if (input) input.value = values[name] || '';
+    });
   }
 
   function splitFullName(raw) {
@@ -51,6 +162,7 @@
   }
 
   function validateName(raw) {
+    if (/[\u0000-\u001f\u007f]/.test(String(raw || ''))) return { valid: false, message: 'Please enter your full name without control characters.' };
     const cleaned = String(raw || '').trim().replace(/\s+/g, ' ');
     if (cleaned.length < 2) {
       return { valid: false, message: 'Please enter your full name.' };
@@ -59,11 +171,11 @@
       return { valid: false, message: 'Please enter a shorter name.' };
     }
     // Support Latin, Greek, and other Unicode letters
-    const letters = cleaned.match(/[A-Za-z\u00C0-\u024F\u0370-\u03FF\u1F00-\u1FFF]/g) || [];
+    const letters = cleaned.match(/\p{L}/gu) || [];
     if (letters.length < 2) {
       return { valid: false, message: 'Please enter a valid name.' };
     }
-    if (/https?:\/\/|www\./i.test(cleaned)) {
+    if (/^[=]|[\u0000-\u001f\u007f]|https?:\/\/|www\./i.test(cleaned)) {
       return { valid: false, message: 'Please enter your name without web links.' };
     }
     const lowerLetters = letters.join('').toLowerCase();
@@ -73,102 +185,90 @@
     return { valid: true, cleaned };
   }
 
-  function isObviousJunkDigits(local8) {
-    if (/^(\d)\1{7}$/.test(local8)) return true; // 99999999, 11111111
-    if (/(\d)\1{5,}/.test(local8)) return true; // 99111111, 99000000
-    const sequential = [
-      '12345678',
-      '87654321',
-      '01234567',
-      '76543210',
-      '23456789',
-      '98765432'
-    ];
-    if (sequential.includes(local8)) return true;
-    if (/(123456|234567|345678|654321|765432|876543)$/.test(local8)) return true;
-    if (/^(\d{2})\1{3}$/.test(local8)) return true;
-    return false;
-  }
-
-  function extractCyprusLocal8(raw) {
-    const digits = String(raw || '').replace(/\D/g, '');
-    if (digits.length === 8) return digits;
-    if (digits.startsWith('357') && digits.length === 11) return digits.slice(3);
-    if (digits.startsWith('00357') && digits.length === 13) return digits.slice(5);
-    return null;
-  }
-
-  function validateCyprusPhone(rawValue, itiInstance) {
-    const trimmed = String(rawValue || '').trim();
-    if (!trimmed) {
-      return { valid: false, message: 'Please enter your Cyprus phone number.' };
-    }
-
-    let candidateNumber = trimmed;
-    let itiValid = null;
-
+  function validatePhone(rawValue, itiInstance) {
+    let input = String(rawValue || '').trim();
+    if (!input) return { valid: false, message: 'Please enter your phone number.' };
+    if (input.startsWith('00')) input = '+' + input.slice(2);
+    let e164 = input;
     if (itiInstance) {
       try {
-        const fullNum = itiInstance.getNumber();
-        if (fullNum) candidateNumber = fullNum;
-        if (typeof itiInstance.isValidNumber === 'function') {
-          itiValid = itiInstance.isValidNumber();
-        }
-      } catch (e) {
-        itiValid = null;
+        if (!itiInstance.isValidNumber()) return { valid: false, message: 'Please check your phone number and country code.' };
+        e164 = itiInstance.getNumber() || input;
+      } catch { /* Server performs authoritative validation if the component is unavailable. */ }
+    }
+    if (!e164.startsWith('+')) {
+      const local = e164.replace(/[\s().-]/g, '');
+      if (!/^\d{8}$/.test(local)) return { valid: false, message: 'Include the country code for numbers outside Cyprus.' };
+      e164 = '+357' + local;
+    }
+    e164 = e164.replace(/[\s().-]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(e164)) return { valid: false, message: 'Please enter a valid phone number.' };
+    const national = e164.startsWith('+357') ? e164.slice(4) : e164.slice(1);
+    if (/^(\d)\1{6,}$/.test(national)) return { valid: false, message: 'Please double-check your phone number.' };
+    return { valid: true, e164, formatted: e164 };
+  }
+
+  function getSubmissionId(phone) {
+    const storageKey = 'callback-request';
+    let saved = requestIds.get(phone);
+    try { const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); if (stored && stored.phone === phone) saved = stored; } catch { /* Session storage may be disabled. */ }
+    if (saved && Date.now() - saved.createdAt < 30 * 60 * 1000) return saved.id;
+    const id = window.crypto.randomUUID ? window.crypto.randomUUID() : ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c => (c ^ window.crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+    saved = { phone, id, createdAt: Date.now() };
+    requestIds.set(phone, saved);
+    try { sessionStorage.setItem(storageKey, JSON.stringify(saved)); } catch { /* In-memory retry protection remains active. */ }
+    return id;
+  }
+
+  // ---------- API Origin (Cloudflare Pages frontend -> Vercel serverless backend) ----------
+
+  const PRODUCTION_API_ORIGIN = 'https://protection-bot-git-main-alex-a6f8.vercel.app';
+
+  function apiUrl(path) {
+    try {
+      const host = window.location && window.location.hostname;
+      if (!host || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.vercel.app')) {
+        return path;
       }
+      return PRODUCTION_API_ORIGIN + path;
+    } catch {
+      return path;
     }
-
-    const local8 = extractCyprusLocal8(candidateNumber) || extractCyprusLocal8(trimmed);
-    if (!local8) {
-      return {
-        valid: false,
-        message: 'Please enter an 8-digit Cyprus phone number (e.g. 99 123456).'
-      };
-    }
-
-    if (!VALID_CYPRUS_FIRST_DIGITS.has(local8[0])) {
-      return {
-        valid: false,
-        message: 'Please enter a valid Cyprus mobile or landline number.'
-      };
-    }
-
-    if (isObviousJunkDigits(local8)) {
-      return {
-        valid: false,
-        message: 'That phone number looks invalid. Please double-check it.'
-      };
-    }
-
-    // Use libphonenumber validation when loaded, without over-rejecting valid local prefixes
-    if (itiValid === false) {
-      return {
-        valid: false,
-        message: 'Please enter a valid Cyprus phone number (e.g. 99 123456).'
-      };
-    }
-
-    return {
-      valid: true,
-      e164: '+357' + local8,
-      digitsWithCountry: '357' + local8,
-      formatted: '+357 ' + local8.slice(0, 2) + ' ' + local8.slice(2)
-    };
   }
 
   // ---------- Cloudflare Turnstile Loader ----------
 
-  async function loadPublicConfig() {
+  // AbortSignal.timeout is missing on older iOS Safari, so use AbortController + setTimeout.
+  async function fetchWithTimeout(url, options, ms) {
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, ms);
     try {
-      const res = await fetch('/api/config', { method: 'GET', credentials: 'same-origin' });
-      if (!res.ok) return;
-      const cfg = await res.json();
-      if (cfg && typeof cfg.turnstileSiteKey === 'string') {
-        turnstileSiteKey = cfg.turnstileSiteKey.trim();
+      return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchTurnstileSiteKeyFromConfig() {
+    const res = await fetchWithTimeout(apiUrl('/api/config'), { method: 'GET', mode: 'cors', credentials: 'omit' }, 8000);
+    if (!res.ok) return '';
+    const cfg = await res.json();
+    return cfg && typeof cfg.turnstileSiteKey === 'string' ? cfg.turnstileSiteKey.trim() : '';
+  }
+
+  async function loadPublicConfig() {
+    // The constant is preferred (no extra network call). An unreplaced placeholder counts as empty.
+    const configured = String(TURNSTILE_SITE_KEY || '').trim();
+    if (configured && configured.indexOf('<PASTE') !== 0) {
+      turnstileSiteKey = configured;
+      return;
+    }
+    for (let attempt = 0; attempt < 2 && !turnstileSiteKey; attempt++) {
+      try {
+        turnstileSiteKey = await fetchTurnstileSiteKeyFromConfig();
+      } catch {
+        // Static local preview without /api/config, or a network error — retry once, then continue gracefully
       }
-    } catch {
-      // Static local preview without /api/config — continue gracefully
     }
   }
 
@@ -184,6 +284,7 @@
       script.defer = true;
       script.onload = () => resolve(Boolean(window.turnstile));
       script.onerror = () => resolve(false);
+      setTimeout(() => resolve(Boolean(window.turnstile)), 8000);
       document.head.appendChild(script);
     });
 
@@ -194,6 +295,7 @@
 
   function fireMetaLeadEvent(result, fullNameRaw, formLocation) {
     if (typeof window.fbq !== 'function') return;
+    if (!hasMarketingConsent()) return;
     if (!result || result.trackLead === false || !result.eventId) return;
 
     try {
@@ -201,7 +303,7 @@
       const userData = {
         fn: (result.firstName || nameParts.firstName || '').trim().toLowerCase(),
         ph: String(result.phoneDigits || '').replace(/\D/g, ''),
-        country: 'cy'
+        country: result.country || ''
       };
       const ln = (result.lastName || nameParts.lastName || '').trim().toLowerCase();
       if (ln) {
@@ -251,7 +353,7 @@
     const cardEl = form.closest('.callback-form-card');
     const nameInput = form.querySelector('input[name="fullName"]');
     const phoneInput = form.querySelector('input[name="phone"]');
-    const honeypotInput = form.querySelector('input[name="website"]');
+    const honeypotInput = form.querySelector('input[name="' + HONEYPOT_FIELD_NAME + '"]');
     const submitBtn = form.querySelector('button[type="submit"]');
     const submitLabel = submitBtn ? submitBtn.querySelector('.btn-label') : null;
     const nameGroup = nameInput ? nameInput.closest('.form-field') : null;
@@ -270,6 +372,7 @@
       phoneTyped: false,
       turnstileWidgetId: null,
       turnstileToken: '',
+      turnstileBroken: false,
       turnstileWaiters: []
     };
 
@@ -279,21 +382,31 @@
       try {
         iti = window.intlTelInput(phoneInput, {
           initialCountry: 'cy',
-          onlyCountries: ['cy'],
-          allowDropdown: false,
+          allowDropdown: true,
+          validationNumberTypes: ['MOBILE', 'FIXED_LINE', 'FIXED_LINE_OR_MOBILE', 'VOIP', 'PERSONAL_NUMBER'],
           separateDialCode: true,
           formatAsYouType: true,
           autoPlaceholder: 'aggressive',
-          countrySearch: false
+          countrySearch: true
         });
       } catch (err) {
         console.warn('intl-tel-input initialization failed, using fallback validation:', err);
       }
     }
 
+    function isTurnstileUsable() {
+      return Boolean(turnstileSiteKey) && state.turnstileWidgetId !== null && Boolean(window.turnstile) && !state.turnstileBroken;
+    }
+
+    function flagTurnstileUnavailable() {
+      state.turnstileBroken = true;
+      showSubmissionError(TURNSTILE_UNAVAILABLE_MESSAGE);
+    }
+
     // Mount Cloudflare Turnstile asynchronously once config + script finish loading
     const turnstileMountedPromise = turnstileReadyPromise.then(function (ready) {
       if (!ready || !turnstileSiteKey || !window.turnstile || !turnstileSlot) {
+        flagTurnstileUnavailable();
         return false;
       }
       try {
@@ -303,6 +416,10 @@
           appearance: 'interaction-only',
           callback: function (token) {
             state.turnstileToken = token || '';
+            if (state.turnstileBroken) {
+              state.turnstileBroken = false;
+              hideSubmissionError();
+            }
             while (state.turnstileWaiters.length) {
               const resolve = state.turnstileWaiters.shift();
               resolve(state.turnstileToken);
@@ -313,6 +430,7 @@
           },
           'error-callback': function () {
             state.turnstileToken = '';
+            flagTurnstileUnavailable();
             while (state.turnstileWaiters.length) {
               const resolve = state.turnstileWaiters.shift();
               resolve('');
@@ -322,6 +440,7 @@
         return true;
       } catch (err) {
         console.warn('Turnstile render error:', err);
+        flagTurnstileUnavailable();
         return false;
       }
     });
@@ -366,7 +485,7 @@
       if (!phoneInput.value.trim() && !state.phoneTyped && !(phoneGroup && phoneGroup.classList.contains('has-error'))) {
         return;
       }
-      const res = validateCyprusPhone(phoneInput.value, iti);
+      const res = validatePhone(phoneInput.value, iti);
       setFieldError(phoneGroup, phoneInput, phoneError, res.valid ? '' : res.message);
     });
 
@@ -383,7 +502,7 @@
     phoneInput.addEventListener('input', function () {
       if (phoneInput.value.length > 0) state.phoneTyped = true;
       if (phoneGroup && phoneGroup.classList.contains('has-error')) {
-        if (validateCyprusPhone(phoneInput.value, iti).valid) {
+        if (validatePhone(phoneInput.value, iti).valid) {
           setFieldError(phoneGroup, phoneInput, phoneError, '');
         }
       }
@@ -424,7 +543,7 @@
       hideSubmissionError();
 
       const nameCheck = validateName(nameInput.value);
-      const phoneCheck = validateCyprusPhone(phoneInput.value, iti);
+      const phoneCheck = validatePhone(phoneInput.value, iti);
 
       setFieldError(nameGroup, nameInput, nameError, nameCheck.valid ? '' : nameCheck.message);
       setFieldError(phoneGroup, phoneInput, phoneError, phoneCheck.valid ? '' : phoneCheck.message);
@@ -443,26 +562,39 @@
 
       try {
         const token = await waitForTurnstileToken(4000);
+        if (!token && !isTurnstileUsable()) {
+          // The server requires a token, so don't send a request that cannot succeed; offer the call fallback instead.
+          showSubmissionError(TURNSTILE_UNAVAILABLE_MESSAGE);
+          setLoading(false);
+          return;
+        }
         const attribution = getAttributionData();
+        syncHiddenAttributionFields(form, attribution);
 
         const payload = {
+          submissionId: getSubmissionId(phoneCheck.e164),
           fullName: nameCheck.cleaned,
           phone: phoneCheck.e164,
-          website: honeypotInput ? honeypotInput.value : '',
+          [HONEYPOT_FIELD_NAME]: honeypotInput ? honeypotInput.value : '',
           elapsedMs: Date.now() - pageLoadedAt,
           turnstileToken: token,
           formLocation: formLocation,
           pageUrl: window.location.href,
           utm: attribution.utm,
+          adIds: attribution.adIds,
+          fbclid: attribution.fbclid,
           fbp: attribution.fbp,
-          fbc: attribution.fbc
+          fbc: attribution.fbc,
+          marketingConsent: hasMarketingConsent()
         };
 
-        const response = await fetch('/api/lead', {
+        const response = await fetchWithTimeout(apiUrl('/api/lead'), {
           method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
-        });
+        }, 55000);
 
         const data = await response.json().catch(() => ({}));
 
@@ -474,7 +606,7 @@
             return;
           }
           if (data && data.field === 'phone') {
-            setFieldError(phoneGroup, phoneInput, phoneError, data.error || 'Please enter a valid Cyprus phone number.');
+            setFieldError(phoneGroup, phoneInput, phoneError, data.error || 'Please check your phone number and country code.');
             phoneInput.focus();
             setLoading(false);
             return;
@@ -491,8 +623,10 @@
 
           showSubmissionError(
             (data && data.code === 'TURNSTILE_FAILED')
-              ? 'Please complete the quick security check below and tap again — or call us directly.'
-              : 'We couldn’t send your request right now.'
+              ? (isTurnstileUsable()
+                ? 'Please complete the quick security check below and tap again — or call us directly.'
+                : TURNSTILE_UNAVAILABLE_MESSAGE)
+              : (data && data.error) || 'We couldn’t send your request right now.'
           );
           setLoading(false);
           return;
@@ -512,6 +646,9 @@
         } else {
           setLoading(false);
         }
+
+        // Send the visitor to the thank-you page (short delay lets the Lead pixel request go out first)
+        setTimeout(() => { window.location.href = 'thank-you.html'; }, 800);
       } catch (err) {
         console.error('Callback submission error:', err);
         if (state.turnstileWidgetId !== null && window.turnstile) {
@@ -522,7 +659,7 @@
             // ignore
           }
         }
-        showSubmissionError('Connection issue — we couldn’t submit your request.');
+        showSubmissionError('We could not confirm your request. Your details may already be saved. Please retry or call us.');
         setLoading(false);
       }
     });
@@ -622,18 +759,23 @@
 
     if (modalCopyBtn && modalCopyText) {
       modalCopyBtn.addEventListener('click', () => {
-        navigator.clipboard
-          .writeText(CLINIC_PHONE_DISPLAY)
-          .then(() => {
-            const originalText = modalCopyText.textContent;
-            modalCopyText.textContent = 'Copied!';
-            modalCopyBtn.classList.add('copied');
-            setTimeout(() => {
-              modalCopyText.textContent = originalText;
-              modalCopyBtn.classList.remove('copied');
-            }, 2000);
-          })
-          .catch(() => {});
+        try {
+          // navigator.clipboard is missing on insecure contexts / older browsers.
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return;
+          Promise.resolve(navigator.clipboard.writeText(CLINIC_PHONE_DISPLAY))
+            .then(() => {
+              const originalText = modalCopyText.textContent;
+              modalCopyText.textContent = 'Copied!';
+              modalCopyBtn.classList.add('copied');
+              setTimeout(() => {
+                modalCopyText.textContent = originalText;
+                modalCopyBtn.classList.remove('copied');
+              }, 2000);
+            })
+            .catch(() => {});
+        } catch {
+          // ignore: the number stays visible in the modal for manual copy
+        }
       });
     }
 
@@ -651,6 +793,7 @@
     const mainSiteLinks = document.querySelectorAll('.main-site-link');
     mainSiteLinks.forEach((link) => {
       link.addEventListener('click', () => {
+        if (!hasMarketingConsent()) return;
         try {
           if (typeof window.fbq === 'function') {
             window.fbq('trackCustom', 'ViewMainSite', {
@@ -664,15 +807,72 @@
     });
   }
 
+  // ---------- EU / Cyprus Cookie Consent Banner ----------
+
+  function initConsentBanner() {
+    const banner = document.getElementById('consent-banner');
+    const acceptBtn = banner ? banner.querySelector('[data-consent-accept]') : null;
+    const declineBtn = banner ? banner.querySelector('[data-consent-decline]') : null;
+    const reopenLinks = document.querySelectorAll('[data-open-consent]');
+
+    // Presentation only: lets CSS hide the mobile sticky CTA while the banner is open.
+    function syncBannerOpenClass() {
+      if (document.body) document.body.classList.toggle('consent-banner-open', Boolean(banner && !banner.hidden));
+    }
+
+    const saved = getConsentChoice();
+    if (banner && saved !== 'granted' && saved !== 'denied') {
+      banner.hidden = false;
+    }
+    syncBannerOpenClass();
+
+    function hideBanner() {
+      if (banner) banner.hidden = true;
+      syncBannerOpenClass();
+    }
+
+    if (acceptBtn) {
+      acceptBtn.addEventListener('click', function () {
+        applyMarketingConsent(true);
+        hideBanner();
+        // Refresh hidden _fbp/_fbc fields shortly after Meta Pixel sets cookies on consent grant
+        setTimeout(() => {
+          const attr = getAttributionData();
+          document.querySelectorAll('.callback-form').forEach((form) => syncHiddenAttributionFields(form, attr));
+        }, 600);
+      });
+    }
+
+    if (declineBtn) {
+      declineBtn.addEventListener('click', function () {
+        applyMarketingConsent(false);
+        hideBanner();
+      });
+    }
+
+    reopenLinks.forEach((link) => {
+      link.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (banner) banner.hidden = false;
+        syncBannerOpenClass();
+      });
+    });
+  }
+
   // ---------- Bootstrap ----------
 
   function init() {
+    initConsentBanner();
     initScrollAndStickyControls();
     initAuxiliaryLinks();
 
+    const initialAttribution = getAttributionData();
     const turnstileReadyPromise = loadPublicConfig().then(() => ensureTurnstileScript());
     const forms = document.querySelectorAll('.callback-form');
-    forms.forEach((form) => initCallbackForm(form, turnstileReadyPromise));
+    forms.forEach((form) => {
+      syncHiddenAttributionFields(form, initialAttribution);
+      initCallbackForm(form, turnstileReadyPromise);
+    });
   }
 
   if (document.readyState === 'loading') {

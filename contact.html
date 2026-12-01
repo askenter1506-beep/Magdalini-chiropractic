@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap">
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/css/intlTelInput.css">
-    <link rel="stylesheet" href="styles.css?v=3.0">
+    <link rel="stylesheet" href="styles.css?v=3.2">
     <style>
         /* Critical Phone Modal Styles (ensures desktop popup appears centered even if external stylesheet is cached) */
         .phone-modal {
@@ -123,7 +123,7 @@
             }
         }
     </style>
-    <!-- Meta Pixel Code -->
+    <!-- Meta Pixel Code (EU Consent-Aligned) -->
     <script>
     !function(f,b,e,v,n,t,s)
     {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
@@ -133,12 +133,12 @@
     t.src=v;s=b.getElementsByTagName(e)[0];
     s.parentNode.insertBefore(t,s)}(window, document,'script',
     'https://connect.facebook.net/en_US/fbevents.js');
-    fbq('init', 1025014860112458);
+    var __mcConsent = null;
+    try { __mcConsent = localStorage.getItem('mc_marketing_consent'); } catch (e) {}
+    fbq('consent', __mcConsent === 'granted' ? 'grant' : 'revoke');
+    fbq('init', '1025014860112458');
     fbq('track', 'PageView');
     </script>
-    <noscript><img height="1" width="1" style="display:none"
-    src="https://www.facebook.com/tr?id=1025014860112458&ev=PageView&noscript=1"
-    /></noscript>
     <!-- End Meta Pixel Code -->
 </head>
 <body class="theme-light-warm">
@@ -167,15 +167,29 @@
             <div class="contact-card">
                 <span class="section-badge">Get In Touch</span>
                 <h1 class="serif">Request a Callback</h1>
-                <p>Leave your name and Cyprus number and we’ll call you back to schedule your adjustment.</p>
+                <p>Leave your name and phone number and we’ll call you back to schedule your adjustment.</p>
 
                 <div class="callback-form-card" id="callback-card-contact">
                     <form id="callback-form-contact" class="callback-form" data-form-location="contact_page" novalidate>
                         <!-- Invisible bot honeypot -->
                         <div class="hp-field" aria-hidden="true">
-                            <label for="contact-website">Website</label>
-                            <input type="text" id="contact-website" name="website" tabindex="-1" autocomplete="off">
+                            <label for="contact-hp-note">Extra note</label>
+                            <input type="text" id="contact-hp-note" name="hp_note_x7" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true">
                         </div>
+
+                        <!-- Hidden attribution fields (populated automatically for CRM/Sheet & Meta CAPI) -->
+                        <input type="hidden" name="fbclid" value="">
+                        <input type="hidden" name="fbc" value="">
+                        <input type="hidden" name="fbp" value="">
+                        <input type="hidden" name="utm_source" value="">
+                        <input type="hidden" name="utm_medium" value="">
+                        <input type="hidden" name="utm_campaign" value="">
+                        <input type="hidden" name="utm_content" value="">
+                        <input type="hidden" name="utm_term" value="">
+                        <input type="hidden" name="utm_id" value="">
+                        <input type="hidden" name="campaign_id" value="">
+                        <input type="hidden" name="adset_id" value="">
+                        <input type="hidden" name="ad_id" value="">
 
                         <div class="form-field">
                             <label class="form-label" for="contact-full-name">Full name</label>
@@ -192,7 +206,7 @@
                         </div>
 
                         <div class="form-field">
-                            <label class="form-label" for="contact-phone">Phone number (Cyprus)</label>
+                            <label class="form-label" for="contact-phone">Phone number</label>
                             <input
                                 type="tel"
                                 id="contact-phone"
@@ -222,7 +236,7 @@
 
                         <p class="callback-trust-note">
                             <span class="material-symbols-outlined">schedule</span>
-                            <span>We’ll call you within 10 minutes from <strong>+357 99 373304</strong></span>
+                            <span>We’ll call you from <strong>+357 99 373304</strong> the same working day, or the next working day if the clinic is closed</span>
                         </p>
                     </form>
 
@@ -231,7 +245,7 @@
                             <span class="material-symbols-outlined">check_circle</span>
                         </div>
                         <h3>Callback requested!</h3>
-                        <p>Thank you, <strong data-confirm-name></strong>. Please keep your phone nearby — we’ll call you within 10 minutes from <strong>+357 99 373304</strong>.</p>
+                        <p>Thank you, <strong data-confirm-name></strong>. Please keep your phone nearby — we’ll call you from <strong>+357 99 373304</strong> the same working day, or the next working day if the clinic is closed.</p>
                         <div class="callback-success-number" data-confirm-phone></div>
                     </div>
                 </div>
@@ -277,6 +291,7 @@
                     <h4>Legal</h4>
                     <a href="https://magdalinichiropractic.cy/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
                     <a href="https://magdalinichiropractic.cy/terms-conditions" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+                    <a href="#cookie-preferences" data-open-consent>Cookie Preferences</a>
                 </div>
             </div>
             <div class="footer-bottom">
@@ -288,6 +303,18 @@
     <!-- Mobile Sticky Scroll-to-Form Bar -->
     <div class="mobile-sticky-cta">
         <a href="#callback-form-contact" class="btn" data-scroll-to-form="callback-form-contact">Request a call back</a>
+    </div>
+
+    <!-- EU / Cyprus Cookie Consent Banner -->
+    <div id="consent-banner" class="consent-banner" role="dialog" aria-label="Cookie preferences" hidden>
+        <p class="consent-banner-text">
+            We use essential security cookies to protect this form, plus optional marketing cookies to measure our ads.
+            <a href="https://magdalinichiropractic.cy/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+        </p>
+        <div class="consent-banner-actions">
+            <button type="button" class="consent-btn consent-btn-decline" data-consent-decline>Essential only</button>
+            <button type="button" class="consent-btn consent-btn-accept" data-consent-accept>Accept</button>
+        </div>
     </div>
 
     <!-- Phone Number Modal (Desktop / PC) -->
@@ -315,6 +342,6 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/js/intlTelInputWithUtils.min.js" defer></script>
-    <script src="callback-form.js?v=1.0" defer></script>
+    <script src="callback-form.js?v=2.5" defer></script>
 </body>
 </html>
