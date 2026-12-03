@@ -373,7 +373,8 @@
       turnstileWidgetId: null,
       turnstileToken: '',
       turnstileBroken: false,
-      turnstileWaiters: []
+      completeTurnstile: null,
+      turnstileStarted: false
     };
 
     // Initialize intl-tel-input immediately for Cyprus (+357)
@@ -413,17 +414,15 @@
         state.turnstileWidgetId = window.turnstile.render(turnstileSlot, {
           sitekey: turnstileSiteKey,
           theme: 'light',
-          appearance: 'interaction-only',
+          execution: 'execute',
+          appearance: 'execute',
           callback: function (token) {
             state.turnstileToken = token || '';
             if (state.turnstileBroken) {
               state.turnstileBroken = false;
               hideSubmissionError();
             }
-            while (state.turnstileWaiters.length) {
-              const resolve = state.turnstileWaiters.shift();
-              resolve(state.turnstileToken);
-            }
+            state.completeTurnstile?.(state.turnstileToken);
           },
           'expired-callback': function () {
             state.turnstileToken = '';
@@ -431,10 +430,7 @@
           'error-callback': function () {
             state.turnstileToken = '';
             flagTurnstileUnavailable();
-            while (state.turnstileWaiters.length) {
-              const resolve = state.turnstileWaiters.shift();
-              resolve('');
-            }
+            state.completeTurnstile?.('');
           }
         });
         return true;
@@ -445,30 +441,40 @@
       }
     });
 
-    async function waitForTurnstileToken(timeoutMs) {
-      await turnstileMountedPromise;
-      if (!turnstileSiteKey || state.turnstileWidgetId === null || !window.turnstile) {
-        return '';
-      }
-      if (state.turnstileToken) {
-        return state.turnstileToken;
-      }
+    function resetTurnstile() {
+      state.turnstileToken = '';
+      if (state.turnstileWidgetId === null || !window.turnstile) return;
       try {
-        const existing = window.turnstile.getResponse(state.turnstileWidgetId);
-        if (existing) {
-          state.turnstileToken = existing;
-          return existing;
-        }
+        window.turnstile.reset(state.turnstileWidgetId);
+        state.turnstileStarted = false;
+        state.turnstileBroken = false;
       } catch {
-        // ignore
+        state.turnstileBroken = true;
       }
+    }
+
+    async function waitForTurnstileToken() {
+      if (!(await turnstileMountedPromise)) return '';
+      if (state.turnstileToken) return state.turnstileToken;
+
+      if (state.turnstileStarted) resetTurnstile();
+      if (!isTurnstileUsable()) return '';
 
       return new Promise((resolve) => {
-        const timer = setTimeout(() => resolve(state.turnstileToken || ''), timeoutMs);
-        state.turnstileWaiters.push((token) => {
+        const timer = setTimeout(() => state.completeTurnstile?.(''), 60000);
+        state.completeTurnstile = (token) => {
           clearTimeout(timer);
-          resolve(token || '');
-        });
+          state.completeTurnstile = null;
+          resolve(token);
+        };
+
+        state.turnstileStarted = true;
+        try {
+          window.turnstile.execute(turnstileSlot);
+        } catch {
+          flagTurnstileUnavailable();
+          state.completeTurnstile?.('');
+        }
       });
     }
 
@@ -523,7 +529,7 @@
       }
     }
 
-    function setLoading(loading) {
+    function setLoading(loading, label = 'Sending request...') {
       state.isSubmitting = loading;
       submitBtn.disabled = loading;
       submitBtn.classList.toggle('is-loading', loading);
@@ -532,7 +538,7 @@
         if (!submitBtn.dataset.originalLabel) {
           submitBtn.dataset.originalLabel = submitLabel.textContent;
         }
-        submitLabel.textContent = loading ? 'Sending request...' : submitBtn.dataset.originalLabel;
+        submitLabel.textContent = loading ? label : submitBtn.dataset.originalLabel;
       }
     }
 
@@ -558,16 +564,18 @@
       }
 
       // Lock submit button immediately to prevent double-submits
-      setLoading(true);
+      setLoading(true, 'Checking security...');
 
       try {
-        const token = await waitForTurnstileToken(4000);
-        if (!token && !isTurnstileUsable()) {
-          // The server requires a token, so don't send a request that cannot succeed; offer the call fallback instead.
-          showSubmissionError(TURNSTILE_UNAVAILABLE_MESSAGE);
+        const token = await waitForTurnstileToken();
+        if (!token) {
+          showSubmissionError(isTurnstileUsable()
+            ? 'The security check is taking longer than expected. Complete it if shown, then try again, or call us.'
+            : TURNSTILE_UNAVAILABLE_MESSAGE);
           setLoading(false);
           return;
         }
+        setLoading(true);
         const attribution = getAttributionData();
         syncHiddenAttributionFields(form, attribution);
 
@@ -599,6 +607,7 @@
         const data = await response.json().catch(() => ({}));
 
         if (!response.ok || !data.ok) {
+          resetTurnstile();
           if (data && data.field === 'fullName') {
             setFieldError(nameGroup, nameInput, nameError, data.error || 'Please enter your full name.');
             nameInput.focus();
@@ -612,19 +621,10 @@
             return;
           }
 
-          if (state.turnstileWidgetId !== null && window.turnstile) {
-            state.turnstileToken = '';
-            try {
-              window.turnstile.reset(state.turnstileWidgetId);
-            } catch {
-              // ignore
-            }
-          }
-
           showSubmissionError(
             (data && data.code === 'TURNSTILE_FAILED')
               ? (isTurnstileUsable()
-                ? 'Please complete the quick security check below and tap again — or call us directly.'
+                ? 'The security check could not be verified. Tap again to retry, or call us directly.'
                 : TURNSTILE_UNAVAILABLE_MESSAGE)
               : (data && data.error) || 'We couldn’t send your request right now.'
           );
@@ -651,14 +651,7 @@
         setTimeout(() => { window.location.href = 'thank-you.html'; }, 800);
       } catch (err) {
         console.error('Callback submission error:', err);
-        if (state.turnstileWidgetId !== null && window.turnstile) {
-          state.turnstileToken = '';
-          try {
-            window.turnstile.reset(state.turnstileWidgetId);
-          } catch {
-            // ignore
-          }
-        }
+        resetTurnstile();
         showSubmissionError('We could not confirm your request. Your details may already be saved. Please retry or call us.');
         setLoading(false);
       }
