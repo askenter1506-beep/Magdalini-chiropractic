@@ -1,23 +1,18 @@
-# Magdalini Chiropractic – assessment page
+# Magdalini Chiropractic – Assessment Page
 
-## What is where
-- `public/` – the website itself (pages, styles, images). This is what visitors see.
-- `functions/api/` – the callback form backend (`/api/config` and `/api/lead`).
-- `lib/validation.js` – name and phone checks used by the form backend.
-- `.env.example` – list of setting names only. Real values live in Cloudflare, never in this repo.
+## Where things are
+- **public/** – the website itself (pages, styles, images, form script).
+- **functions/** – the form backend (what receives callback requests).
 
-## Changing text or images
-1. On GitHub, open the `public/` folder.
-2. Click the file (for example `index.html`), then the pencil icon to edit. Change only the words you need.
-3. To replace an image, open `public/`, click **Add file > Upload files**, and upload the new image with exactly the same file name as the old one.
-4. Click **Commit changes** (commit directly to `main`).
+## How changes go live
+Every commit to the `main` branch deploys automatically to Cloudflare Pages. It takes about 1–2 minutes. You can watch progress in this repository's **Actions** tab (green tick = live, red cross = failed).
 
-## How deploys work
-Every commit to the `main` branch is deployed automatically by Cloudflare Pages. After a minute or two the live site shows your change. You do not need to do anything else.
+## How to roll back
+If a change breaks something:
+1. Open the Cloudflare dashboard.
+2. Go to **Workers & Pages** > **assessment-magdalinichiropractic** > **Deployments**.
+3. Pick an older deployment that worked.
+4. Click **Rollback**.
 
-## Rolling back
-- Quick: in Cloudflare, go to **Workers & Pages > this project > Deployments**, find the last good deployment, open its menu (three dots) and choose **Rollback to this deployment**.
-- Permanent: on GitHub, open the bad commit and revert it (or edit the file back). The fix deploys automatically like any other commit.
-
-## Settings and passwords
-All keys and passwords are set in Cloudflare: **Workers & Pages > this project > Settings > Variables and Secrets**. Never paste them into files here.
+## Important rule
+**callback-form.js must always call /api/... on the same site (apiUrl returns the path unchanged); never add a hardcoded Vercel or other API address.**

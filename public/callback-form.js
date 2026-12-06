@@ -12,7 +12,7 @@
 
   // PUBLIC Cloudflare Turnstile site key (safe in frontend code; never put the secret key here).
   // TODO: paste the public site key. While this is empty/placeholder, /api/config is used as a fallback.
-  const TURNSTILE_SITE_KEY = '<PASTE_PUBLIC_SITE_KEY_HERE>';
+  const TURNSTILE_SITE_KEY = '0x4AAAAAAGLib9j7gEa0bZka';
   const TURNSTILE_UNAVAILABLE_MESSAGE = 'The security check could not load, so we can’t send your request online right now. Please tap the button below to call us instead.';
 
   // Neutral honeypot field name (must match the HTML inputs and api/lead.js).
@@ -220,21 +220,12 @@
     return id;
   }
 
-  // ---------- API Origin (Cloudflare Pages frontend -> Vercel serverless backend) ----------
-
-  const PRODUCTION_API_ORIGIN = 'https://protection-bot-git-main-alex-a6f8.vercel.app';
+  // ---------- API (same-origin Cloudflare Pages Functions) ----------
 
   function apiUrl(path) {
-    try {
-      const host = window.location && window.location.hostname;
-      if (!host || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.vercel.app')) {
-        return path;
-      }
-      return PRODUCTION_API_ORIGIN + path;
-    } catch {
-      return path;
-    }
+    return path;
   }
+
 
   // ---------- Cloudflare Turnstile Loader ----------
 
