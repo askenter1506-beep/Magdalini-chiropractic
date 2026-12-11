@@ -2,16 +2,6 @@
 // Settings are read from Cloudflare environment variables (context.env). Uses Web APIs only.
 import { splitFullName, validateName, validatePhone } from '../../lib/validation.js';
 
-const DEFAULT_META_PIXEL_ID = '1025014860112458';
-
-async function sha256Normalized(value) {
-  if (!value) return undefined;
-  const normalized = String(value).trim().toLowerCase();
-  if (!normalized) return undefined;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 function getClientIp(request) {
   const cfIp = request.headers.get('cf-connecting-ip');
   if (cfIp) return cfIp.trim();
@@ -248,74 +238,6 @@ async function sendTwilioSms(env, lead) {
   return { configured: true, ok: results.every(Boolean) };
 }
 
-async function sendMetaCapiLead(env, lead) {
-  const accessToken = (env.META_CAPI_ACCESS_TOKEN || '').trim();
-  const pixelId = (env.META_PIXEL_ID || DEFAULT_META_PIXEL_ID).trim();
-  if (!accessToken || !pixelId) return { configured: false };
-
-  const userData = {
-    ph: [await sha256Normalized(lead.phone.digitsWithCountry)],
-    fn: [await sha256Normalized(lead.firstName)],
-    ...(lead.phone.country ? { country: [await sha256Normalized(lead.phone.country)] } : {})
-  };
-  if (lead.lastName) {
-    userData.ln = [await sha256Normalized(lead.lastName)];
-  }
-  if (lead.clientIp) {
-    userData.client_ip_address = lead.clientIp;
-  }
-  if (lead.userAgent) {
-    userData.client_user_agent = lead.userAgent;
-  }
-  if (lead.fbp) {
-    userData.fbp = lead.fbp;
-  }
-  if (lead.fbc) {
-    userData.fbc = lead.fbc;
-  }
-
-  const eventPayload = {
-    data: [
-      {
-        event_name: 'Lead',
-        event_time: Math.floor(Date.now() / 1000),
-        event_id: lead.eventId,
-        action_source: 'website',
-        event_source_url: lead.pageUrl || 'https://magdalinichiropractic.cy/',
-        user_data: userData,
-        custom_data: {
-          content_name: 'Callback Request',
-          lead_type: 'phone_callback',
-          form_location: lead.formLocation || 'hero',
-          ...(lead.adIds && lead.adIds.campaignId ? { campaign_id: lead.adIds.campaignId } : {}),
-          ...(lead.adIds && lead.adIds.adsetId ? { adset_id: lead.adIds.adsetId } : {}),
-          ...(lead.adIds && lead.adIds.adId ? { ad_id: lead.adIds.adId } : {})
-        }
-      }
-    ]
-  };
-
-  const testEventCode = (env.META_TEST_EVENT_CODE || '').trim();
-  if (testEventCode) {
-    eventPayload.test_event_code = testEventCode;
-  }
-
-  const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(accessToken)}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(eventPayload),
-    signal: AbortSignal.timeout(10000)
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(`Meta CAPI failed (${response.status}): ${text.slice(0, 200)}`);
-  }
-
-  return { configured: true, ok: true };
-}
-
 const ALLOWED_ORIGINS = new Set([
   'https://assessment.magdalinichiropractic.cy',
   'https://protection-bot-git-main-alex-a6f8.vercel.app'
@@ -346,7 +268,7 @@ export async function onRequest(context) {
   const body = await parseBody(request);
   if (honeypotTripped(body)) {
     logHoneypotHit(body);
-    return json(200, { ok: true, trackLead: false });
+    return json(200, { ok: true });
   }
   const nameCheck = validateName(body.fullName);
   if (!nameCheck.valid) return json(400, { ok: false, field: 'fullName', error: nameCheck.message });
@@ -382,8 +304,5 @@ export async function onRequest(context) {
     catch { return json(503, { ok: false, code: 'CONFIRMATION_PENDING', error: 'Your details were saved, but confirmation is delayed. Please retry or call us.' }); }
     if (!channels.length || completion.state !== 'notified') return json(503, { ok: false, code: 'NOTIFICATION_PENDING', error: 'Your details were saved, but we could not alert the clinic. Please retry or call us instead.' });
   }
-  if (marketingConsent) {
-    try { await sendMetaCapiLead(env, lead); } catch { console.error('[lead] Meta event delivery failed', lead.eventId); }
-  }
-  return json(200, { ok: true, trackLead: marketingConsent, eventId: lead.eventId, firstName: lead.firstName, lastName: lead.lastName, phoneFormatted: lead.phone.formatted, phoneDigits: lead.phone.digitsWithCountry, country: lead.phone.country.toLowerCase() });
+  return json(200, { ok: true, eventId: lead.eventId, firstName: lead.firstName, lastName: lead.lastName, phoneFormatted: lead.phone.formatted, phoneDigits: lead.phone.digitsWithCountry, country: lead.phone.country.toLowerCase() });
 }

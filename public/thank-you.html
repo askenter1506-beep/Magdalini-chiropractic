@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="https://magdalinichiropractic.cy/wp-content/themes/spinealign/assets/favicon.svg">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap">
     <link rel="stylesheet" href="styles.css?v=3.2">
-    <!-- Meta Pixel Code (EU Consent-Aligned) - base PageView only. No Lead event on this page. -->
+    <!-- Meta Pixel Code (EU Consent-Aligned) -->
     <script>
     !function(f,b,e,v,n,t,s)
     {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
@@ -23,6 +23,12 @@
     fbq('consent', __mcConsent === 'granted' ? 'grant' : 'revoke');
     fbq('init', '1025014860112458');
     fbq('track', 'PageView');
+    try {
+      if (window.sessionStorage && window.sessionStorage.getItem('mc_pending_form_submission') === '1') {
+        window.sessionStorage.removeItem('mc_pending_form_submission');
+        fbq('trackCustom', 'form submission');
+      }
+    } catch (e) {}
     </script>
     <!-- End Meta Pixel Code -->
     <style>

@@ -1,7 +1,6 @@
 (function () {
   'use strict';
 
-  const META_PIXEL_ID = '1025014860112458';
   const CLINIC_PHONE_HREF = '+35799373304';
   const CLINIC_PHONE_DISPLAY = '+357 99 373304';
   const requestIds = new Map();
@@ -20,8 +19,9 @@
 
   const CONSENT_STORAGE_KEY = 'mc_marketing_consent';
   const ATTRIBUTION_STORAGE_KEY = 'mc_attribution_v1';
+  const PENDING_SUBMISSION_STORAGE_KEY = 'mc_pending_form_submission';
 
-  // ---------- Consent Helpers (EU / Cyprus GDPR + Meta Pixel/CAPI Alignment) ----------
+  // ---------- Consent Helpers (EU / Cyprus GDPR + Meta Pixel Alignment) ----------
 
   function getConsentChoice() {
     try {
@@ -280,44 +280,6 @@
     });
 
     return turnstileScriptPromise;
-  }
-
-  // ---------- Meta Pixel Lead Event (Advanced Matching + Deduplication) ----------
-
-  function fireMetaLeadEvent(result, fullNameRaw, formLocation) {
-    if (typeof window.fbq !== 'function') return;
-    if (!hasMarketingConsent()) return;
-    if (!result || result.trackLead === false || !result.eventId) return;
-
-    try {
-      const nameParts = splitFullName(fullNameRaw);
-      const userData = {
-        fn: (result.firstName || nameParts.firstName || '').trim().toLowerCase(),
-        ph: String(result.phoneDigits || '').replace(/\D/g, ''),
-        country: result.country || ''
-      };
-      const ln = (result.lastName || nameParts.lastName || '').trim().toLowerCase();
-      if (ln) {
-        userData.ln = ln;
-      }
-
-      // Pass normalized Advanced Matching fields to Meta Pixel before firing Lead
-      window.fbq('init', META_PIXEL_ID, userData);
-      window.fbq(
-        'track',
-        'Lead',
-        {
-          content_name: 'Callback Request',
-          lead_type: 'phone_callback',
-          form_location: formLocation || 'hero'
-        },
-        {
-          eventID: result.eventId
-        }
-      );
-    } catch (err) {
-      console.warn('Meta Pixel Lead tracking error:', err);
-    }
   }
 
   // ---------- Field Error UI ----------
@@ -623,9 +585,6 @@
           return;
         }
 
-        // Verified success: fire Meta Pixel Lead with eventID deduplication (skipped if honeypot trap returned trackLead:false)
-        fireMetaLeadEvent(data, nameCheck.cleaned, formLocation);
-
         // Show clear confirmation state
         if (successPanel) {
           const confirmName = successPanel.querySelector('[data-confirm-name]');
@@ -638,7 +597,17 @@
           setLoading(false);
         }
 
-        // Send the visitor to the thank-you page (short delay lets the Lead pixel request go out first)
+        if (data && data.eventId) {
+          try {
+            if (window.sessionStorage) {
+              window.sessionStorage.setItem(PENDING_SUBMISSION_STORAGE_KEY, '1');
+            }
+          } catch {
+            // Session storage may be disabled
+          }
+        }
+
+        // Send the visitor to the thank-you page
         setTimeout(() => { window.location.href = 'thank-you.html'; }, 800);
       } catch (err) {
         console.error('Callback submission error:', err);
@@ -706,7 +675,7 @@
     }
   }
 
-  // ---------- Desktop Phone Modal (for Footer/Contact direct tel: links, ZERO Meta Lead/Contact events) ----------
+  // ---------- Desktop Phone Modal (for Footer/Contact direct tel: links, no Meta tracking events) ----------
 
   function initAuxiliaryLinks() {
     const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
@@ -770,22 +739,6 @@
         if (!isMobile && modal) {
           e.preventDefault();
           openPhoneModal();
-        }
-      });
-    });
-
-    const mainSiteLinks = document.querySelectorAll('.main-site-link');
-    mainSiteLinks.forEach((link) => {
-      link.addEventListener('click', () => {
-        if (!hasMarketingConsent()) return;
-        try {
-          if (typeof window.fbq === 'function') {
-            window.fbq('trackCustom', 'ViewMainSite', {
-              destination: 'main_website'
-            });
-          }
-        } catch {
-          // ignore
         }
       });
     });
